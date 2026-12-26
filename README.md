@@ -1,12 +1,14 @@
 # Dependency Resolver
 
-[![Tests](https://github.com/Ykpern/dependency-resolver/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/dependency-resolver/actions/workflows/tests.yml)
-
 Resolving dependencies is about more than placing packages in a list: changing a shared library may affect several components. This graph-based project exposes both install order and the reverse impact of a dependency.
 
-## How it works
+[![Tests](https://github.com/Ykpern/dependency-resolver/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/dependency-resolver/actions/workflows/tests.yml)
+
+## Forward ordering and reverse impact
 
 The resolver walks dependencies before dependants to build an installation order and detects invalid graph references. The report captures shared and unused packages. The impact analyzer constructs reverse adjacency and performs graph traversal for each active package, then calculates minimum discovery depth from roots.
+
+A visited set avoids redundant graph traversal, whereas cycle detection distinguishes an active dependency path from an already completed node. The reverse graph answers a different question: what might need rebuilding?
 
 ### Reverse dependency impact
 
@@ -30,39 +32,21 @@ flowchart LR
     K --> L
 ```
 
-## Getting started
+### Source paths
 
-**Requirements:** Python 3.12 (CI version). The repository has no third-party package installation step.
+| Module | Responsibility | Code entry points |
+| --- | --- | --- |
+| [`dependency_graph.py`](dependency_graph.py) | Resolve installation ordering | `resolve` |
+| [`resolution_report.py`](resolution_report.py) | Order and impact map (scenario orchestration) | `base_run`, `run` |
+| [`impact_analyzer.py`](impact_analyzer.py) | Traverse reverse dependencies | `reachable`, `analyze` |
 
-```sh
-git clone https://github.com/Ykpern/dependency-resolver.git
-cd dependency-resolver
-```
+## The diamond-shaped dependency graph
 
-Run the complete example without starting a server:
-
-```sh
-python report_cli.py --input examples/scenario.json --output report.json
-```
-
-For the interactive workbench, start the local service:
-
-```sh
-python server.py --port 8000
-```
-
-Visit <http://127.0.0.1:8000>. The page loads a sample scenario, lets you edit its JSON, sends it to the local workflow and displays the returned report. Use the export feature to save a JSON result.
-
-## Input and sample results
+Both `http` and `cache` depend on `tls`, while `app` needs both. Installation starts with `tls` and ends with `app`. Reverse impact identifies all three dependants of `tls`, and `unused` is not installed.
 
 `registry` maps package names to dependency lists, and `roots` selects which part of the graph should be resolved.
 
-| Field | Shape in the fixture |
-| --- | --- |
-| `registry` | object (5 keys) |
-| `roots` | array (1 item; string) |
-
-The shipped input in `examples/scenario.json` is reproduced below.
+Input from [`examples/scenario.json`](examples/scenario.json):
 
 ```json
 {
@@ -86,79 +70,42 @@ The shipped input in `examples/scenario.json` is reproduced below.
 }
 ```
 
-### What to look for in the report
-
-The values below come from an actual local run of the shipped fixture. Arrays and long objects are summarized where necessary; the full command output contains every field. Timings, random IDs or platform-dependent measurements can vary.
-
-| Result field | Meaning | Sample result |
+| Measurement | Result | Report field |
 | --- | --- | --- |
-| `install_order` | Dependency-safe order | `["tls", "http", "cache", "app"]` |
-| `unused` | Packages not needed by the selected roots | `["unused"]` |
-| `engineering_analysis.impact` | Transitive dependants per package | `{"app": [], "cache": ["app"], "http": ["app"], "tls": ["app", "cache", "http"]}` |
+| Dependency-safe order | `["tls", "http", "cache", "app"]` | `install_order` |
+| Packages not needed by the selected roots | `["unused"]` | `unused` |
+| Transitive dependants per package | `{"app": [], "cache": ["app"], "http": ["app"], "tls": ["app", "cache", "http"]}` | `engineering_analysis.impact` |
 
-The `engineering_analysis` section comes from `impact_analyzer.py`. It uses the assumptions described in the implementation notes above.
+## Reproduce the simulation
 
-### Experiment
+**Runtime:** Python 3.12; no external Python packages required.
+
+```sh
+git clone https://github.com/Ykpern/dependency-resolver.git
+cd dependency-resolver
+python report_cli.py --input examples/scenario.json --output report.json
+```
+
+The report prints to stdout; `--output` also saves JSON.
+
+## Explore a different input
 
 Add a shared dependency to two root descendants and inspect the reverse impact list. Try a cycle to exercise validation.
 
-## Repository map
+## Model assumptions and limits
 
-| File or directory | Responsibility |
-| --- | --- |
-| [`dependency_graph.py`](dependency_graph.py) | Resolve installation ordering. |
-| [`resolution_report.py`](resolution_report.py) | Parse the current scenario and assemble the primary and independent reports. |
-| [`impact_analyzer.py`](impact_analyzer.py) | Traverse reverse dependencies. |
-| [`examples/scenario.json`](examples/scenario.json) | Reproducible input used by the report and tests. |
-| `report_cli.py` | Offline JSON entry point, validation and optional atomic report output. |
-| `server.py` | Loopback HTTP API and static workbench assets. |
-| `client.py` | Local HTTP client with JSON responses and structured errors. |
-| `batch_runner.py` / `examples/batch.json` | Bounded concurrent execution and its runnable input. |
-| `dashboard/` | HTML, CSS and JavaScript for the scenario editor and report view. |
-| `test_*` | Standalone core tests plus scenario, analysis and integration verification. |
-| `.github/workflows/tests.yml` | CI commands for the repository. |
+Version ranges, platform markers and conflicting constraints are outside the model; package names are graph nodes rather than actual downloaded software.
 
-## Local API and batch execution
+## Algorithm verification
 
-The service listens on loopback; it is for development rather than public deployment. While the server is running, the Python client can execute the same scenario through HTTP:
-
-```sh
-python client.py --port 8000 --input examples/scenario.json --output report.json
-```
-
-| Method | Endpoint | Behavior |
-| --- | --- | --- |
-| `GET` | `/api/info` | Project title and request-size metadata. |
-| `GET` | `/api/scenario` | Complete sample scenario. |
-| `POST` | `/api/run` | Accept one JSON scenario and return its report. |
-| `POST` | `/api/batch` | Accept `{ "items": [...], "workers": 2 }` and return ordered per-scenario results. |
-
-Example of an equivalent request in PowerShell (with the server running):
-
-```powershell
-curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
-```
-
-Run several scenarios locally without HTTP:
-
-```sh
-python batch_runner.py examples/batch.json --workers 2
-```
-
-Each batch entry includes a unique ID and a scenario object. The batch runner accepts up to sixteen scenarios and four workers, preserves input order, isolates invalid entries and includes a SHA-256 fingerprint of each successful input. No report is written unless an output path is explicitly requested.
-
-## Tests
-
-The scenario and `impact_analyzer.py` tests check sample-specific behavior, the merged report and preservation of the input. Server and client tests make real loopback HTTP requests; the batch tests cover bounded execution, order and failure isolation.
-
-A regression check from [`test_impact_analyzer.py`](test_impact_analyzer.py) pins the following sample expectations (excerpt):
+[`test_impact_analyzer.py`](test_impact_analyzer.py) checks the sample invariants, including:
 
 ```python
 self.assertEqual(report['impact']['tls'], ['app', 'cache', 'http'])
 self.assertEqual(report['unused'], ['unused'])
 ```
 
-Run the same standalone test scripts configured in GitHub Actions:
+Commands in [GitHub Actions](.github/workflows/tests.yml):
 
 ```sh
 python test_dependency_graph.py
@@ -169,6 +116,34 @@ python test_client.py
 python test_batch_runner.py
 ```
 
-## Scope and trade-offs
+<details>
+<summary>Interactive replay — optional local interfaces</summary>
 
-Version ranges, platform markers and conflicting constraints are outside the model; package names are graph nodes rather than actual downloaded software.
+[`server.py`](server.py) and [`dashboard/`](dashboard/) provide the local editor:
+
+```sh
+python server.py --port 8000
+```
+
+Open <http://127.0.0.1:8000>; edit, run and export JSON.
+
+In another terminal, run the [client](client.py) or [batch runner](batch_runner.py):
+
+```sh
+python client.py --port 8000 --input examples/scenario.json --output report.json
+python batch_runner.py examples/batch.json --workers 2
+```
+
+- Read: `GET /api/info`, `GET /api/scenario`
+- Execute: `POST /api/run`, `POST /api/batch` (body: `{"items": [...], "workers": 2}`)
+- Batch: ID + scenario per entry; 16 items, 4 workers maximum. Ordered results, isolated failures, successful-input SHA-256 fingerprints.
+
+Raw HTTP request in PowerShell:
+
+```powershell
+curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
+```
+
+These interfaces bind to loopback for local experimentation.
+
+</details>
