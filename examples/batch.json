@@ -1,0 +1,46 @@
+[
+  {
+    "id": "baseline",
+    "scenario": {
+      "registry": {
+        "app": [
+          "http",
+          "cache"
+        ],
+        "http": [
+          "tls"
+        ],
+        "cache": [
+          "tls"
+        ],
+        "tls": [],
+        "unused": []
+      },
+      "roots": [
+        "app"
+      ]
+    }
+  },
+  {
+    "id": "repeat",
+    "scenario": {
+      "registry": {
+        "app": [
+          "http",
+          "cache"
+        ],
+        "http": [
+          "tls"
+        ],
+        "cache": [
+          "tls"
+        ],
+        "tls": [],
+        "unused": []
+      },
+      "roots": [
+        "app"
+      ]
+    }
+  }
+]
