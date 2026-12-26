@@ -1,0 +1,19 @@
+{
+  "registry": {
+    "app": [
+      "http",
+      "cache"
+    ],
+    "http": [
+      "tls"
+    ],
+    "cache": [
+      "tls"
+    ],
+    "tls": [],
+    "unused": []
+  },
+  "roots": [
+    "app"
+  ]
+}
