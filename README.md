@@ -8,20 +8,27 @@ Resolving dependencies is about more than placing packages in a list: changing a
 
 The resolver walks dependencies before dependants to build an installation order and detects invalid graph references. The report captures shared and unused packages. The impact analyzer constructs reverse adjacency and performs graph traversal for each active package, then calculates minimum discovery depth from roots.
 
-```mermaid
-flowchart TD
-    A["Registry and root packages"]
-    B["Resolve installation ordering"]
-    C["Traverse reverse dependencies"]
-    D["Order and impact map"]
-    A --> B
-    A --> C
-    B --> D
-    C --> D
-    D --> E["CLI or local HTTP response"]
-```
+### Reverse dependency impact
 
-The two branches use the same input. `impact_analyzer.py` contributes its own findings to the report assembled by `resolution_report.py`, so the results can be inspected side by side.
+The impact analyzer derives an active subgraph, reverses its edges and explores each package's transitive dependants.
+
+```mermaid
+flowchart LR
+    A["Registry and selected roots"] --> B["Traverse reachable dependencies"]
+    B --> C{"Unresolved package?"}
+    C -->|Yes| X["Reject invalid graph"]
+    C -->|No| D["Build active package set"]
+    D --> E["Reverse dependency edges"]
+    D --> F["Breadth-first depth from roots"]
+    D --> G["Find unused registry entries"]
+    E --> H["For each package traverse reverse graph"]
+    H --> I["Exclude package itself from impact"]
+    I --> J["Impact map"]
+    F --> K["Depth and unused packages"]
+    G --> K
+    J --> L["Engineering report"]
+    K --> L
+```
 
 ## Getting started
 
